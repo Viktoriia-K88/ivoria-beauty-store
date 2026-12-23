@@ -1,9 +1,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
-import type { Product } from "../../types/product";
-
 export type CartItem = {
-  product: Product;
+  productId: string;
   quantity: number;
 };
 
@@ -24,37 +22,36 @@ const cartSlice = createSlice({
     addToCart(
       state,
       action: PayloadAction<{
-        product: Product;
+        productId: string;
         quantity?: number;
       }>,
     ) {
-      const { product, quantity = 1 } = action.payload;
+      const { productId, quantity = 1 } = action.payload;
 
       const existingItem = state.items.find(
-        (item) => item.product.id === product.id,
+        (item) => item.productId === productId,
       );
 
       if (existingItem) {
         existingItem.quantity += quantity;
-
         return;
       }
 
       state.items.push({
-        product,
+        productId,
         quantity,
       });
     },
 
     removeFromCart(state, action: PayloadAction<string>) {
       state.items = state.items.filter(
-        (item) => item.product.id !== action.payload,
+        (item) => item.productId !== action.payload,
       );
     },
 
     increaseQuantity(state, action: PayloadAction<string>) {
       const item = state.items.find(
-        (cartItem) => cartItem.product.id === action.payload,
+        (cartItem) => cartItem.productId === action.payload,
       );
 
       if (item) {
@@ -64,7 +61,7 @@ const cartSlice = createSlice({
 
     decreaseQuantity(state, action: PayloadAction<string>) {
       const item = state.items.find(
-        (cartItem) => cartItem.product.id === action.payload,
+        (cartItem) => cartItem.productId === action.payload,
       );
 
       if (!item) {
@@ -73,17 +70,20 @@ const cartSlice = createSlice({
 
       if (item.quantity > 1) {
         item.quantity -= 1;
-
         return;
       }
 
       state.items = state.items.filter(
-        (cartItem) => cartItem.product.id !== action.payload,
+        (cartItem) => cartItem.productId !== action.payload,
       );
     },
 
     clearCart(state) {
       state.items = [];
+    },
+
+    setCartItems(state, action: PayloadAction<CartItem[]>) {
+      state.items = action.payload;
     },
   },
 });
@@ -94,6 +94,7 @@ export const {
   increaseQuantity,
   decreaseQuantity,
   clearCart,
+  setCartItems,
 } = cartSlice.actions;
 
 export default cartSlice.reducer;

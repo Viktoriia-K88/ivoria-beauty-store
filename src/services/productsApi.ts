@@ -7,6 +7,16 @@ export type ProductsPage = {
   hasMore: boolean;
 };
 
+export type ProductsCatalog = {
+  products: Product[];
+};
+
+export type HomeProducts = {
+  featuredProducts: Product[];
+  saleProducts: Product[];
+  freshPicks: Product[];
+};
+
 export type ProductsParams = {
   category?: string;
   type?: string;
@@ -19,15 +29,59 @@ export type ProductsParams = {
   maxPrice?: number | null;
 };
 
-type ProductsResponse = {
-  products: Product[];
-};
-
 type ProductResponse = {
   product: Product;
 };
 
+type ProductsByIdsResponse = {
+  products: Product[];
+};
+
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:3001";
+
+export async function getHomeProducts(
+  signal?: AbortSignal,
+): Promise<HomeProducts> {
+  const response = await fetch(`${API_URL}/api/home-products`, {
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch home products");
+  }
+
+  return response.json();
+}
+
+export async function getProductsCatalog(
+  params: Pick<ProductsParams, "category" | "type" | "brand"> = {},
+  signal?: AbortSignal,
+): Promise<ProductsCatalog> {
+  const searchParams = new URLSearchParams({
+    category: params.category || "all",
+  });
+
+  if (params.type) {
+    searchParams.set("type", params.type);
+  }
+
+  if (params.brand) {
+    searchParams.set("brand", params.brand);
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/products/catalog?${searchParams.toString()}`,
+    {
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error("Failed to fetch product catalog");
+  }
+
+  return response.json();
+}
 
 export async function getProductsPage(
   params: ProductsParams = {},
@@ -105,48 +159,28 @@ export async function getProductById(
   return data.product;
 }
 
-export async function getFeaturedProducts(
+export async function getProductsByIds(
+  productIds: string[],
   signal?: AbortSignal,
 ): Promise<Product[]> {
-  const response = await fetch(`${API_URL}/api/featured-products`, {
+  if (productIds.length === 0) {
+    return [];
+  }
+
+  const response = await fetch(`${API_URL}/api/products/by-ids`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ productIds }),
     signal,
   });
 
   if (!response.ok) {
-    throw new Error("Failed to fetch featured products");
+    throw new Error("Failed to fetch products by IDs");
   }
 
-  const data: ProductsResponse = await response.json();
-
-  return data.products;
-}
-
-export async function getSaleProducts(
-  signal?: AbortSignal,
-): Promise<Product[]> {
-  const response = await fetch(`${API_URL}/api/sale-products`, {
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch sale products");
-  }
-
-  const data: ProductsResponse = await response.json();
-
-  return data.products;
-}
-
-export async function getFreshPicks(signal?: AbortSignal): Promise<Product[]> {
-  const response = await fetch(`${API_URL}/api/fresh-picks`, {
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to fetch fresh picks");
-  }
-
-  const data: ProductsResponse = await response.json();
+  const data: ProductsByIdsResponse = await response.json();
 
   return data.products;
 }

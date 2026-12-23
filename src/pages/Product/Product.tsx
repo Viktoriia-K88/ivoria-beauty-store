@@ -7,10 +7,17 @@ import {
   Plus,
   ShoppingBag,
 } from "lucide-react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router";
 
 import Container from "../../components/Container/Container";
 import { Button } from "../../components/ui/button";
+import { useAuth } from "../../context/useAuth";
 import { addToCart } from "../../features/cart/cartSlice";
 import { toggleFavorite } from "../../features/favorites/favoritesSlice";
 import { getProductById } from "../../services/productsApi";
@@ -56,6 +63,9 @@ function getAvailabilityLabel(availability: string | null) {
 
 function ProductDetails({ product }: { product: Product }) {
   const dispatch = useAppDispatch();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const [quantity, setQuantity] = useState(1);
 
@@ -70,12 +80,12 @@ function ProductDetails({ product }: { product: Product }) {
   );
 
   const isFavorite = useAppSelector((state) =>
-    state.favorites.items.some((favorite) => favorite.id === product.id),
+    state.favorites.items.includes(product.id),
   );
 
   const cartQuantity = useAppSelector(
     (state) =>
-      state.cart.items.find((item) => item.product.id === product.id)
+      state.cart.items.find((item) => item.productId === product.id)
         ?.quantity ?? 0,
   );
 
@@ -105,14 +115,25 @@ function ProductDetails({ product }: { product: Product }) {
     setQuantity((currentQuantity) => currentQuantity + 1);
   }
 
+  function redirectToLogin() {
+    navigate("/login", {
+      state: { from: location.pathname + location.search },
+    });
+  }
+
   function handleAddToCart() {
     if (isOutOfStock) {
       return;
     }
 
+    if (!user) {
+      redirectToLogin();
+      return;
+    }
+
     dispatch(
       addToCart({
-        product,
+        productId: product.id,
         quantity,
       }),
     );
@@ -121,7 +142,12 @@ function ProductDetails({ product }: { product: Product }) {
   }
 
   function handleFavoriteClick() {
-    dispatch(toggleFavorite(product));
+    if (!user) {
+      redirectToLogin();
+      return;
+    }
+
+    dispatch(toggleFavorite(product.id));
   }
 
   return (

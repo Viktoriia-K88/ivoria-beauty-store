@@ -1,49 +1,18 @@
-import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
 
-import { getFreshPicks } from "../../services/productsApi";
 import type { Product } from "../../types/product";
 
 import Container from "../Container/Container";
 import ProductCard from "../ProductCard/ProductCard";
 
-function JustInSection() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
+type JustInSectionProps = {
+  products: Product[];
+  isLoading: boolean;
+  hasError: boolean;
+};
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadProducts() {
-      try {
-        setIsLoading(true);
-        setError("");
-
-        const data = await getFreshPicks(controller.signal);
-
-        setProducts(data);
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return;
-        }
-
-        setError("Unable to load fresh picks.");
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    loadProducts();
-
-    return () => {
-      controller.abort();
-    };
-  }, []);
-
+function JustInSection({ products, isLoading, hasError }: JustInSectionProps) {
   return (
     <section className="py-14 md:py-16 xl:py-24">
       <Container>
@@ -87,17 +56,19 @@ function JustInSection() {
           </div>
         )}
 
-        {!isLoading && error && (
-          <p className="text-[14px] text-text-secondary">{error}</p>
+        {!isLoading && hasError && (
+          <p className="text-[14px] text-text-secondary">
+            Unable to load fresh picks.
+          </p>
         )}
 
-        {!isLoading && !error && products.length === 0 && (
+        {!isLoading && !hasError && products.length === 0 && (
           <p className="text-[14px] text-text-secondary">
             No products available.
           </p>
         )}
 
-        {!isLoading && !error && products.length > 0 && (
+        {!isLoading && !hasError && products.length > 0 && (
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-5 md:gap-y-10 lg:grid-cols-4 xl:gap-x-6">
             {products.map((product) => (
               <ProductCard key={product.id} product={product} />

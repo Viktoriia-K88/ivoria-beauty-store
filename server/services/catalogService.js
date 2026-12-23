@@ -4,13 +4,10 @@ import {
   featuredBrands,
 } from "../config/catalogConfig.js";
 
-import { fetchChannel3Products } from "./channel3Service.js";
-
 import {
-  findProductInCache,
-  getCachedCatalog,
-  mergeIntoCategoryCache,
-} from "./cacheService.js";
+  fetchChannel3Products,
+  fetchChannel3ProductById,
+} from "./channel3Service.js";
 
 import {
   getProductKey,
@@ -24,10 +21,27 @@ import {
 } from "../utils/productUtils.js";
 
 const MIN_FILTER_RESULTS = 4;
-
 const SALE_PRODUCTS_LIMIT = 4;
-
 const FRESH_PICKS_LIMIT = 4;
+
+// Зберегти тільки Promise запитів, які ще виконуються
+const pendingRequests = new Map();
+
+async function getPendingRequest(key, builder) {
+  if (pendingRequests.has(key)) {
+    return pendingRequests.get(key);
+  }
+
+  const promise = builder();
+
+  pendingRequests.set(key, promise);
+
+  try {
+    return await promise;
+  } finally {
+    pendingRequests.delete(key);
+  }
+}
 
 function filterSuitableProducts(products, config) {
   return getUniqueProducts(
@@ -39,9 +53,7 @@ function filterAllSuitableProducts(products) {
   const suitableProducts = products.filter((product) => {
     const config = categoryConfigs[product.catalogCategory];
 
-    if (!config) {
-      return false;
-    }
+    if (!config) return false;
 
     return isSuitableProduct(product, config);
   });
@@ -52,9 +64,7 @@ function filterAllSuitableProducts(products) {
 async function buildCategoryCatalog(category) {
   const config = categoryConfigs[category];
 
-  if (!config) {
-    return [];
-  }
+  if (!config) return [];
 
   const productLists = await Promise.all(
     config.baseQueries.map(async (query) => {
@@ -72,11 +82,9 @@ async function buildCategoryCatalog(category) {
 export async function getCategoryCatalog(category) {
   const config = categoryConfigs[category];
 
-  if (!config) {
-    return [];
-  }
+  if (!config) return [];
 
-  const products = await getCachedCatalog(`category:${category}`, () =>
+  const products = await getPendingRequest(`category:${category}`, () =>
     buildCategoryCatalog(category),
   );
 
@@ -85,7 +93,6 @@ export async function getCategoryCatalog(category) {
 
 export async function getTypeCatalog(category, type) {
   const config = categoryConfigs[category];
-
   const typeConfig = config?.types?.[type];
 
   if (!config || !typeConfig) {
@@ -102,9 +109,8 @@ export async function getTypeCatalog(category, type) {
     return getUniqueProducts(localProducts);
   }
 
-  const cachedTargetedProducts = await getCachedCatalog(
+  const targetedProducts = await getPendingRequest(
     `type:${category}:${type}`,
-
     async () => {
       const rawProducts = await fetchChannel3Products(typeConfig.query);
 
@@ -115,23 +121,11 @@ export async function getTypeCatalog(category, type) {
     },
   );
 
-  const targetedProducts = cachedTargetedProducts
-    .filter((product) => isSuitableProduct(product, config))
-    .filter((product) => matchesProductType(product, typeConfig));
-
-  const combinedProducts = getUniqueProducts([
-    ...localProducts,
-    ...targetedProducts,
-  ]);
-
-  mergeIntoCategoryCache(category, targetedProducts);
-
-  return combinedProducts;
+  return getUniqueProducts([...localProducts, ...targetedProducts]);
 }
 
 export async function getBrandCatalog(category, brand) {
   const config = categoryConfigs[category];
-
   const brandConfig = config?.brands?.[brand];
 
   if (!config || !brandConfig) {
@@ -148,9 +142,8 @@ export async function getBrandCatalog(category, brand) {
     return getUniqueProducts(localProducts);
   }
 
-  const cachedTargetedProducts = await getCachedCatalog(
+  const targetedProducts = await getPendingRequest(
     `brand:${category}:${brand}`,
-
     async () => {
       const rawProducts = await fetchChannel3Products(
         `${brandConfig.query} ${config.searchTerm}`,
@@ -163,18 +156,7 @@ export async function getBrandCatalog(category, brand) {
     },
   );
 
-  const targetedProducts = cachedTargetedProducts
-    .filter((product) => isSuitableProduct(product, config))
-    .filter((product) => matchesBrand(product, brandConfig.aliases));
-
-  const combinedProducts = getUniqueProducts([
-    ...localProducts,
-    ...targetedProducts,
-  ]);
-
-  mergeIntoCategoryCache(category, targetedProducts);
-
-  return combinedProducts;
+  return getUniqueProducts([...localProducts, ...targetedProducts]);
 }
 
 export async function getRequestCatalog(category, type, brand) {
@@ -185,15 +167,11 @@ export async function getRequestCatalog(category, type, brand) {
   if (brand) {
     const brandProducts = await getBrandCatalog(category, brand);
 
-    if (!type) {
-      return brandProducts;
-    }
+    if (!type) return brandProducts;
 
     const typeConfig = categoryConfigs[category]?.types?.[type];
 
-    if (!typeConfig) {
-      return brandProducts;
-    }
+    if (!typeConfig) return brandProducts;
 
     return getUniqueProducts(
       brandProducts.filter((product) =>
@@ -218,16 +196,13 @@ async function buildAllProducts() {
 }
 
 export async function getAllProducts() {
-  const products = await getCachedCatalog("all-products", buildAllProducts);
+  const products = await getPendingRequest("all-products", buildAllProducts);
 
   return filterAllSuitableProducts(products);
 }
 
-export async function getFeaturedProducts() {
-  const allProducts = await getAllProducts();
-
+function buildFeaturedProducts(allProducts) {
   const featured = [];
-
   const usedProducts = new Set();
 
   for (const brand of featuredBrands) {
@@ -237,41 +212,29 @@ export async function getFeaturedProducts() {
       return !usedProducts.has(key) && isBrand(item, brand);
     });
 
-    if (!product) {
-      continue;
-    }
+    if (!product) continue;
 
     featured.push(product);
-
     usedProducts.add(getProductKey(product));
 
-    if (featured.length === 8) {
-      return featured;
-    }
+    if (featured.length === 8) return featured;
   }
 
   for (const product of allProducts) {
     const key = getProductKey(product);
 
-    if (usedProducts.has(key)) {
-      continue;
-    }
+    if (usedProducts.has(key)) continue;
 
     featured.push(product);
-
     usedProducts.add(key);
 
-    if (featured.length === 8) {
-      break;
-    }
+    if (featured.length === 8) break;
   }
 
   return featured;
 }
 
-export async function getSaleProducts() {
-  const allProducts = await getAllProducts();
-
+function buildSaleProducts(allProducts) {
   return allProducts
     .filter(
       (product) =>
@@ -281,13 +244,7 @@ export async function getSaleProducts() {
     .slice(0, SALE_PRODUCTS_LIMIT);
 }
 
-export async function getFreshPicks() {
-  const allProducts = await getAllProducts();
-
-  const featuredProducts = await getFeaturedProducts();
-
-  const saleProducts = await getSaleProducts();
-
+function buildFreshPicks(allProducts, featuredProducts, saleProducts) {
   const excludedProducts = new Set(
     [...featuredProducts, ...saleProducts].map((product) =>
       getProductKey(product),
@@ -299,17 +256,47 @@ export async function getFreshPicks() {
     .slice(0, FRESH_PICKS_LIMIT);
 }
 
+export async function getHomeProducts() {
+  const allProducts = await getAllProducts();
+
+  const featuredProducts = buildFeaturedProducts(allProducts);
+  const saleProducts = buildSaleProducts(allProducts);
+
+  const freshPicks = buildFreshPicks(
+    allProducts,
+    featuredProducts,
+    saleProducts,
+  );
+
+  return {
+    featuredProducts,
+    saleProducts,
+    freshPicks,
+  };
+}
+
+export async function getFeaturedProducts() {
+  const allProducts = await getAllProducts();
+
+  return buildFeaturedProducts(allProducts);
+}
+
+export async function getSaleProducts() {
+  const allProducts = await getAllProducts();
+
+  return buildSaleProducts(allProducts);
+}
+
+export async function getFreshPicks() {
+  const allProducts = await getAllProducts();
+
+  const featuredProducts = buildFeaturedProducts(allProducts);
+  const saleProducts = buildSaleProducts(allProducts);
+
+  return buildFreshPicks(allProducts, featuredProducts, saleProducts);
+}
+
 export async function getProductById(productId, category) {
-  const cachedProduct = findProductInCache(productId);
-
-  if (cachedProduct) {
-    const config = categoryConfigs[cachedProduct.catalogCategory];
-
-    if (config && isSuitableProduct(cachedProduct, config)) {
-      return cachedProduct;
-    }
-  }
-
   if (category && category !== "all" && categoryConfigs[category]) {
     const products = await getCategoryCatalog(category);
 
@@ -319,4 +306,32 @@ export async function getProductById(productId, category) {
   const products = await getAllProducts();
 
   return products.find((product) => product.id === productId) || null;
+}
+
+export async function getProductsByIds(productIds) {
+  if (!Array.isArray(productIds)) {
+    return [];
+  }
+
+  // Видалити порожні та повторювані ID
+  const uniqueIds = [
+    ...new Set(
+      productIds.filter((id) => typeof id === "string" && id.trim().length > 0),
+    ),
+  ];
+
+  const products = await Promise.all(
+    uniqueIds.map(async (productId) => {
+      const data = await fetchChannel3ProductById(productId);
+
+      // Channel3 може повернути 404, якщо товар недоступний
+      if (!data) return null;
+
+      const productData = data.product ?? data;
+
+      return normalizeProduct(productData, null);
+    }),
+  );
+
+  return products.filter(Boolean);
 }
