@@ -3,11 +3,19 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import cartReducer from "../../features/cart/cartSlice";
 import type { Product } from "../../types/product";
 import Checkout from "./Checkout";
+
+const { getProductsByIdsMock } = vi.hoisted(() => ({
+  getProductsByIdsMock: vi.fn(),
+}));
+
+vi.mock("../../services/productsApi", () => ({
+  getProductsByIds: getProductsByIdsMock,
+}));
 
 const product: Product = {
   id: "product-1",
@@ -37,7 +45,7 @@ function renderCheckout() {
       cart: {
         items: [
           {
-            product,
+            productId: product.id,
             quantity: 1,
           },
         ],
@@ -55,13 +63,18 @@ function renderCheckout() {
 }
 
 describe("Checkout", () => {
+  beforeEach(() => {
+    getProductsByIdsMock.mockReset();
+    getProductsByIdsMock.mockResolvedValue([product]);
+  });
+
   it("shows validation errors when required fields are empty", async () => {
     const user = userEvent.setup();
 
     renderCheckout();
 
     await user.click(
-      screen.getByRole("button", {
+      await screen.findByRole("button", {
         name: "Place order",
       }),
     );

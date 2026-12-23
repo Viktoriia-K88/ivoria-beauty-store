@@ -1,37 +1,18 @@
-import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
 
-import { getFeaturedProducts } from "../../services/productsApi";
 import type { Product } from "../../types/product";
 
 import Container from "../Container/Container";
 import ProductCard from "../ProductCard/ProductCard";
 
-function NewArrivals() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState("");
+type NewArrivalsProps = {
+  products: Product[];
+  isLoading: boolean;
+  hasError: boolean;
+};
 
-  useEffect(() => {
-    async function loadProducts() {
-      try {
-        setIsLoading(true);
-        setError("");
-
-        const data = await getFeaturedProducts();
-
-        setProducts(data);
-      } catch {
-        setError("Unable to load products.");
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    loadProducts();
-  }, []);
-
+function NewArrivals({ products, isLoading, hasError }: NewArrivalsProps) {
   return (
     <section className="pb-16 md:pb-20 xl:pb-28">
       <Container>
@@ -75,17 +56,19 @@ function NewArrivals() {
           </div>
         )}
 
-        {!isLoading && error && (
-          <p className="text-[14px] text-text-secondary">{error}</p>
+        {!isLoading && hasError && (
+          <p className="text-[14px] text-text-secondary">
+            Unable to load products.
+          </p>
         )}
 
-        {!isLoading && !error && products.length === 0 && (
+        {!isLoading && !hasError && products.length === 0 && (
           <p className="text-[14px] text-text-secondary">
             No products available.
           </p>
         )}
 
-        {!isLoading && !error && products.length > 0 && (
+        {!isLoading && !hasError && products.length > 0 && (
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-5 md:gap-y-10 lg:grid-cols-4 xl:gap-x-6 xl:gap-y-12">
             {products.map((product) => (
               <ProductCard key={product.id} product={product} />

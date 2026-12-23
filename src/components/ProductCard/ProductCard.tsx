@@ -1,8 +1,9 @@
 import { Heart } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
 import { toggleFavorite } from "../../features/favorites/favoritesSlice";
+import { useAuth } from "../../context/useAuth";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import type { Product } from "../../types/product";
 
@@ -19,9 +20,12 @@ function formatPrice(price: number, currency: string) {
 
 function ProductCard({ product }: ProductCardProps) {
   const dispatch = useAppDispatch();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const isFavorite = useAppSelector((state) =>
-    state.favorites.items.some((favorite) => favorite.id === product.id),
+    state.favorites.items.includes(product.id),
   );
 
   const hasDiscount =
@@ -32,7 +36,14 @@ function ProductCard({ product }: ProductCardProps) {
     `?category=${encodeURIComponent(product.catalogCategory || "all")}`;
 
   function handleFavoriteClick() {
-    dispatch(toggleFavorite(product));
+    if (!user) {
+      navigate("/login", {
+        state: { from: location.pathname + location.search },
+      });
+      return;
+    }
+
+    dispatch(toggleFavorite(product.id));
   }
 
   return (

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { Product } from "../../types/product";
 import cartReducer, {
   addToCart,
   clearCart,
@@ -9,52 +8,56 @@ import cartReducer, {
   removeFromCart,
 } from "./cartSlice";
 
-const product: Product = {
-  id: "product-1",
-  title: "Test Product",
-  brand: "Test Brand",
-  description: "Test description",
-  image: "test-image.jpg",
-  images: ["test-image.jpg"],
-  price: 50,
-  compareAtPrice: null,
-  currency: "USD",
-  availability: "In stock",
-  category: "Skincare",
-  gender: null,
-  catalogCategory: "skincare",
-  size: null,
-  shade: null,
-};
-
 describe("cartSlice", () => {
   it("adds a product to the cart", () => {
     const state = cartReducer(
       undefined,
       addToCart({
-        product,
+        productId: "product-1",
       }),
     );
 
     expect(state.items).toHaveLength(1);
-    expect(state.items[0].product.id).toBe("product-1");
-    expect(state.items[0].quantity).toBe(1);
+    expect(state.items[0]).toEqual({
+      productId: "product-1",
+      quantity: 1,
+    });
+  });
+
+  it("increases quantity when adding an existing product", () => {
+    let state = cartReducer(
+      undefined,
+      addToCart({
+        productId: "product-1",
+        quantity: 2,
+      }),
+    );
+
+    state = cartReducer(
+      state,
+      addToCart({
+        productId: "product-1",
+      }),
+    );
+
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0].quantity).toBe(3);
   });
 
   it("increases and decreases product quantity", () => {
     let state = cartReducer(
       undefined,
       addToCart({
-        product,
+        productId: "product-1",
         quantity: 2,
       }),
     );
 
-    state = cartReducer(state, increaseQuantity(product.id));
+    state = cartReducer(state, increaseQuantity("product-1"));
 
     expect(state.items[0].quantity).toBe(3);
 
-    state = cartReducer(state, decreaseQuantity(product.id));
+    state = cartReducer(state, decreaseQuantity("product-1"));
 
     expect(state.items[0].quantity).toBe(2);
   });
@@ -63,11 +66,24 @@ describe("cartSlice", () => {
     let state = cartReducer(
       undefined,
       addToCart({
-        product,
+        productId: "product-1",
       }),
     );
 
-    state = cartReducer(state, removeFromCart(product.id));
+    state = cartReducer(state, removeFromCart("product-1"));
+
+    expect(state.items).toHaveLength(0);
+  });
+
+  it("removes a product when its quantity decreases to zero", () => {
+    let state = cartReducer(
+      undefined,
+      addToCart({
+        productId: "product-1",
+      }),
+    );
+
+    state = cartReducer(state, decreaseQuantity("product-1"));
 
     expect(state.items).toHaveLength(0);
   });
@@ -76,7 +92,7 @@ describe("cartSlice", () => {
     let state = cartReducer(
       undefined,
       addToCart({
-        product,
+        productId: "product-1",
       }),
     );
 

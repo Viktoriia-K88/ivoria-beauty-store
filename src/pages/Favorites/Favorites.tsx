@@ -1,20 +1,82 @@
+import { useEffect, useState } from "react";
 import { Heart } from "lucide-react";
 import { Link } from "react-router";
 
 import Container from "../../components/Container/Container";
 import ProductCard from "../../components/ProductCard/ProductCard";
-import { clearFavorites } from "../../features/favorites/favoritesSlice";
+import {
+  clearFavorites,
+  toggleFavorite,
+} from "../../features/favorites/favoritesSlice";
+import { getProductsByIds } from "../../services/productsApi";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
+import type { Product } from "../../types/product";
 
 function Favorites() {
   const dispatch = useAppDispatch();
 
-  const favorites = useAppSelector((state) => state.favorites.items);
+  const favoriteIds = useAppSelector((state) => state.favorites.items);
 
-  const favoritesCount = favorites.length;
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const favoritesCount = favoriteIds.length;
+
+  useEffect(() => {
+    if (favoriteIds.length === 0) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadFavoriteProducts() {
+      try {
+        setIsLoading(true);
+        setError("");
+
+        const loadedProducts = await getProductsByIds(
+          favoriteIds,
+          controller.signal,
+        );
+
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setProducts(loadedProducts);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+
+        setError("Unable to load your favorite products.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadFavoriteProducts();
+
+    return () => {
+      controller.abort();
+    };
+  }, [favoriteIds]);
+
+  const loadedProductIds = products.map((product) => product.id);
+
+  const unavailableIds = favoriteIds.filter(
+    (id) => !loadedProductIds.includes(id),
+  );
 
   function handleClearFavorites() {
     dispatch(clearFavorites());
+  }
+
+  function handleRemoveUnavailable(productId: string) {
+    dispatch(toggleFavorite(productId));
   }
 
   if (favoritesCount === 0) {
@@ -82,11 +144,60 @@ function Favorites() {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-5 md:gap-y-10 lg:grid-cols-4 xl:gap-x-6 xl:gap-y-12">
-            {favorites.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+          {isLoading && (
+            <p
+              className="py-12 text-center text-[13px] text-text-secondary"
+              role="status"
+            >
+              Loading your favorite products...
+            </p>
+          )}
+
+          {!isLoading && error && (
+            <p
+              className="py-12 text-center text-[13px] text-text-secondary"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
+
+          {!isLoading && !error && products.length > 0 && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-5 md:gap-y-10 lg:grid-cols-4 xl:gap-x-6 xl:gap-y-12">
+              {products.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+          )}
+
+          {!isLoading && !error && unavailableIds.length > 0 && (
+            <div className="mt-10 border-t border-border pt-6">
+              <h2 className="mb-4 text-[11px] font-medium uppercase tracking-[0.12em] text-text-secondary">
+                Unavailable products
+              </h2>
+
+              <ul className="space-y-3">
+                {unavailableIds.map((id) => (
+                  <li
+                    className="flex items-center justify-between gap-4 text-[12px]"
+                    key={id}
+                  >
+                    <span className="text-text-secondary">
+                      This product is currently unavailable.
+                    </span>
+
+                    <button
+                      className="shrink-0 cursor-pointer text-[10px] font-medium uppercase tracking-[0.1em] underline underline-offset-4 hover:opacity-60"
+                      type="button"
+                      onClick={() => handleRemoveUnavailable(id)}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </section>
       </Container>
     </main>

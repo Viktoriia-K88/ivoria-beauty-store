@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import {
   Link,
@@ -22,7 +22,7 @@ import {
   InputGroupInput,
 } from "../../components/ui/input-group";
 import ProductCard from "../../components/ProductCard/ProductCard";
-import { getProductsPage } from "../../services/productsApi";
+import { getProductsCatalog } from "../../services/productsApi";
 import type { Product } from "../../types/product";
 
 const PRODUCTS_PER_PAGE = 8;
@@ -41,55 +41,19 @@ type ShopCatalogProps = {
 };
 
 const categories: Category[] = [
-  {
-    label: "All",
-    value: "all",
-    path: "/shop",
-  },
-  {
-    label: "Skincare",
-    value: "skincare",
-    path: "/shop?category=skincare",
-  },
-  {
-    label: "Makeup",
-    value: "makeup",
-    path: "/shop?category=makeup",
-  },
-  {
-    label: "Perfume",
-    value: "perfume",
-    path: "/shop?category=perfume",
-  },
-  {
-    label: "Hair Care",
-    value: "hair-care",
-    path: "/shop?category=hair-care",
-  },
-  {
-    label: "Body Care",
-    value: "body-care",
-    path: "/shop?category=body-care",
-  },
+  { label: "All", value: "all", path: "/shop" },
+  { label: "Skincare", value: "skincare", path: "/shop?category=skincare" },
+  { label: "Makeup", value: "makeup", path: "/shop?category=makeup" },
+  { label: "Perfume", value: "perfume", path: "/shop?category=perfume" },
+  { label: "Hair Care", value: "hair-care", path: "/shop?category=hair-care" },
+  { label: "Body Care", value: "body-care", path: "/shop?category=body-care" },
 ];
 
 const sortOptions = [
-  {
-    label: "Featured",
-    value: "featured",
-  },
-  {
-    label: "Price: low to high",
-    value: "price-asc",
-  },
-  {
-    label: "Price: high to low",
-    value: "price-desc",
-  },
-  {
-    label: "Name: A–Z",
-    value: "name-asc",
-  },
+  { label: "Featured", value: "featured" },
+  { label: "Price: low to high", value: "price-asc" },
+  { label: "Price: high to low", value: "price-desc" },
+  { label: "Name: A–Z", value: "name-asc" },
 ];
 
 const filterLabels: Record<string, string> = {
@@ -155,6 +119,59 @@ const filterLabels: Record<string, string> = {
   necessaire: "Nécessaire",
 };
 
+function normalizeSearchText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function filterAndSortProducts(
+  products: Product[],
+  search: string,
+  sort: string,
+  minPrice: string,
+  maxPrice: string,
+) {
+  const normalizedSearch = normalizeSearchText(search);
+
+  const minimum = minPrice === "" ? null : Number(minPrice);
+  const maximum = maxPrice === "" ? null : Number(maxPrice);
+
+  const filtered = products.filter((product) => {
+    const searchableText = normalizeSearchText(
+      [product.title, product.brand, product.category, product.description]
+        .filter(Boolean)
+        .join(" "),
+    );
+
+    const matchesSearch =
+      !normalizedSearch || searchableText.includes(normalizedSearch);
+
+    const matchesMinPrice = minimum === null || product.price >= minimum;
+    const matchesMaxPrice = maximum === null || product.price <= maximum;
+
+    return matchesSearch && matchesMinPrice && matchesMaxPrice;
+  });
+
+  switch (sort) {
+    case "price-asc":
+      return filtered.sort((a, b) => a.price - b.price);
+
+    case "price-desc":
+      return filtered.sort((a, b) => b.price - a.price);
+
+    case "name-asc":
+      return filtered.sort((a, b) => a.title.localeCompare(b.title));
+
+    default:
+      return filtered;
+  }
+}
+
 function buildShopPath(
   category: string,
   {
@@ -192,7 +209,6 @@ function buildShopPath(
 
 function getCurrentPageFromUrl() {
   const params = new URLSearchParams(window.location.search);
-
   const page = Number(params.get("page") || "1");
 
   if (!Number.isInteger(page) || page < 1) {
@@ -212,7 +228,6 @@ function replacePageInUrl(page: number) {
   }
 
   const query = url.searchParams.toString();
-
   const nextUrl = `${url.pathname}${query ? `?${query}` : ""}${url.hash}`;
 
   window.history.replaceState(window.history.state, "", nextUrl);
@@ -238,7 +253,7 @@ function saveScrollPosition(key: string, position: number) {
   try {
     sessionStorage.setItem(key, String(position));
   } catch {
-    // Ignore storage errors.
+    // Ігнорувати помилки сховища
   }
 }
 
@@ -263,13 +278,11 @@ function ShopCatalog({
 
   const shouldRestoreScrollRef = useRef(initialSavedScrollPosition !== null);
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [total, setTotal] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+
+  const [currentPage, setCurrentPage] = useState(getCurrentPageFromUrl);
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState(initialSearch);
@@ -282,7 +295,31 @@ function ShopCatalog({
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
 
-  const canLoadMore = products.length < total;
+  const filteredProducts = useMemo(
+    () =>
+      filterAndSortProducts(
+        catalogProducts,
+        debouncedSearch,
+        sort,
+        minPrice,
+        maxPrice,
+      ),
+    [catalogProducts, debouncedSearch, sort, minPrice, maxPrice],
+  );
+
+  const total = filteredProducts.length;
+
+  const maxPage = Math.max(1, Math.ceil(total / PRODUCTS_PER_PAGE));
+
+  // Не дозволяємо відобразити сторінку, якої вже не існує. При цьому не змінюємо React state всередині useEffect.
+  const effectivePage = Math.min(currentPage, maxPage);
+
+  const visibleProducts = filteredProducts.slice(
+    0,
+    effectivePage * PRODUCTS_PER_PAGE,
+  );
+
+  const canLoadMore = effectivePage < maxPage;
 
   const activeFilterCount = Number(minPrice !== "") + Number(maxPrice !== "");
 
@@ -308,24 +345,24 @@ function ShopCatalog({
     };
   }, [scrollStorageKey]);
 
+  // Debounce пошуку. Після завершення debounce скидаємо сторінку.
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       const nextSearch = search.trim();
 
-      setDebouncedSearch((currentSearch) => {
-        if (currentSearch !== nextSearch) {
-          replacePageInUrl(1);
-        }
-
-        return nextSearch;
-      });
+      if (nextSearch !== debouncedSearch) {
+        setDebouncedSearch(nextSearch);
+        setCurrentPage(1);
+        replacePageInUrl(1);
+      }
     }, 400);
 
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [search]);
+  }, [search, debouncedSearch]);
 
+  // Завантажуємо каталог тільки при зміні категорії, типу або бренду.
   useEffect(() => {
     const controller = new AbortController();
 
@@ -333,69 +370,18 @@ function ShopCatalog({
       try {
         setIsLoading(true);
         setError("");
-        setProducts([]);
-        setTotal(0);
-        setCurrentPage(1);
+        setCatalogProducts([]);
 
-        const requestedPage = getCurrentPageFromUrl();
-
-        const firstPageData = await getProductsPage(
+        const data = await getProductsCatalog(
           {
             category: activeCategory.value,
             type: activeType,
             brand: activeBrand,
-            page: 1,
-            limit: PRODUCTS_PER_PAGE,
-            search: debouncedSearch,
-            sort,
-            minPrice: minPrice === "" ? null : Number(minPrice),
-            maxPrice: maxPrice === "" ? null : Number(maxPrice),
           },
           controller.signal,
         );
 
-        const loadedProducts = [...firstPageData.products];
-
-        let loadedPage = 1;
-
-        const maxPage = Math.max(
-          1,
-          Math.ceil(firstPageData.total / PRODUCTS_PER_PAGE),
-        );
-
-        const targetPage = Math.min(requestedPage, maxPage);
-
-        for (let page = 2; page <= targetPage; page += 1) {
-          const pageData = await getProductsPage(
-            {
-              category: activeCategory.value,
-              type: activeType,
-              brand: activeBrand,
-              page,
-              limit: PRODUCTS_PER_PAGE,
-              search: debouncedSearch,
-              sort,
-              minPrice: minPrice === "" ? null : Number(minPrice),
-              maxPrice: maxPrice === "" ? null : Number(maxPrice),
-            },
-            controller.signal,
-          );
-
-          if (pageData.products.length === 0) {
-            break;
-          }
-
-          loadedProducts.push(...pageData.products);
-          loadedPage = page;
-        }
-
-        setProducts(loadedProducts);
-        setTotal(firstPageData.total);
-        setCurrentPage(loadedPage);
-
-        if (requestedPage !== loadedPage) {
-          replacePageInUrl(loadedPage);
-        }
+        setCatalogProducts(data.products);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
@@ -414,16 +400,16 @@ function ShopCatalog({
     return () => {
       controller.abort();
     };
-  }, [
-    activeCategory.value,
-    activeType,
-    activeBrand,
-    debouncedSearch,
-    sort,
-    minPrice,
-    maxPrice,
-  ]);
+  }, [activeCategory.value, activeType, activeBrand]);
 
+  // Якщо після фільтрації поточна сторінка стала недоступною, виправляємо тільки URL, не змінюючи React state.
+  useEffect(() => {
+    if (!isLoading && currentPage > maxPage) {
+      replacePageInUrl(maxPage);
+    }
+  }, [isLoading, currentPage, maxPage]);
+
+  // Відновлюємо попередню позицію прокручування.
   useEffect(() => {
     if (
       isLoading ||
@@ -448,47 +434,23 @@ function ShopCatalog({
     return () => {
       window.cancelAnimationFrame(frame);
     };
-  }, [isLoading, products.length, scrollStorageKey]);
+  }, [isLoading, visibleProducts.length, scrollStorageKey]);
 
-  async function handleLoadMore() {
-    if (!canLoadMore || isLoadingMore) {
+  function handleLoadMore() {
+    if (!canLoadMore) {
       return;
     }
 
-    try {
-      setIsLoadingMore(true);
-      setError("");
+    const nextPage = effectivePage + 1;
 
-      const nextPage = currentPage + 1;
-
-      const data = await getProductsPage({
-        category: activeCategory.value,
-        type: activeType,
-        brand: activeBrand,
-        page: nextPage,
-        limit: PRODUCTS_PER_PAGE,
-        search: debouncedSearch,
-        sort,
-        minPrice: minPrice === "" ? null : Number(minPrice),
-        maxPrice: maxPrice === "" ? null : Number(maxPrice),
-      });
-
-      setProducts((currentProducts) => [...currentProducts, ...data.products]);
-
-      setCurrentPage(nextPage);
-      setTotal(data.total);
-
-      replacePageInUrl(nextPage);
-    } catch {
-      setError("Unable to load more products.");
-    } finally {
-      setIsLoadingMore(false);
-    }
+    setCurrentPage(nextPage);
+    replacePageInUrl(nextPage);
   }
 
   function handleSortChange(value: string) {
     if (value !== sort) {
       replacePageInUrl(1);
+      setCurrentPage(1);
     }
 
     setSort(value);
@@ -496,11 +458,13 @@ function ShopCatalog({
 
   function handleMinPriceChange(value: string) {
     replacePageInUrl(1);
+    setCurrentPage(1);
     setMinPrice(value);
   }
 
   function handleMaxPriceChange(value: string) {
     replacePageInUrl(1);
+    setCurrentPage(1);
     setMaxPrice(value);
   }
 
@@ -509,6 +473,7 @@ function ShopCatalog({
 
     setSearch("");
     setDebouncedSearch("");
+    setCurrentPage(1);
 
     if (initialSearch) {
       navigate(
@@ -534,6 +499,7 @@ function ShopCatalog({
   function clearFilters() {
     replacePageInUrl(1);
 
+    setCurrentPage(1);
     setMinPrice("");
     setMaxPrice("");
   }
@@ -716,7 +682,7 @@ function ShopCatalog({
               className="text-[11px] text-text-secondary sm:text-[12px]"
               aria-live="polite"
             >
-              Showing {products.length} of {total} products
+              Showing {visibleProducts.length} of {total} products
             </p>
           )}
 
@@ -755,7 +721,7 @@ function ShopCatalog({
           </>
         )}
 
-        {!isLoading && error && products.length === 0 && (
+        {!isLoading && error && catalogProducts.length === 0 && (
           <div className="py-16 text-center md:py-20" role="alert">
             <p className="text-[13px] text-text-secondary sm:text-[14px]">
               {error}
@@ -763,7 +729,7 @@ function ShopCatalog({
           </div>
         )}
 
-        {!isLoading && !error && products.length === 0 && (
+        {!isLoading && !error && total === 0 && (
           <div className="py-16 text-center md:py-20">
             <h2 className="font-display text-[32px] leading-none font-medium sm:text-[36px] md:text-[42px]">
               No products found
@@ -775,10 +741,10 @@ function ShopCatalog({
           </div>
         )}
 
-        {!isLoading && products.length > 0 && (
+        {!isLoading && visibleProducts.length > 0 && (
           <>
             <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-5 md:gap-y-10 lg:grid-cols-4 xl:gap-x-6 xl:gap-y-12">
-              {products.map((product) => (
+              {visibleProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
             </div>
@@ -790,17 +756,16 @@ function ShopCatalog({
                   variant="outline"
                   size="lg"
                   type="button"
-                  disabled={isLoadingMore}
                   onClick={handleLoadMore}
                 >
-                  {isLoadingMore ? "Loading..." : "Load more"}
+                  Load more
                 </Button>
               </div>
             )}
           </>
         )}
 
-        {!isLoading && error && products.length > 0 && (
+        {!isLoading && error && catalogProducts.length > 0 && (
           <p
             className="mt-8 text-center text-[13px] text-text-secondary"
             role="alert"
@@ -817,11 +782,8 @@ function Shop() {
   const [searchParams] = useSearchParams();
 
   const categoryParam = searchParams.get("category") || "all";
-
   const initialSearch = searchParams.get("search") || "";
-
   const activeType = searchParams.get("type") || "";
-
   const activeBrand = searchParams.get("brand") || "";
 
   const activeCategory =

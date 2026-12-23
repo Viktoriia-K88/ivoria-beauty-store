@@ -91,10 +91,6 @@ export function matchesProductType(product, typeConfig) {
     return false;
   }
 
-  if (containsAnyWholePhrase(product.title, typeExcludedProductWords)) {
-    return false;
-  }
-
   return true;
 }
 
@@ -127,6 +123,10 @@ export function isSuitableProduct(product, config) {
   }
 
   if (containsAny(product.title, excludedProductWords)) {
+    return false;
+  }
+
+  if (containsAnyWholePhrase(product.title, typeExcludedProductWords)) {
     return false;
   }
 

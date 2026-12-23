@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, ChevronLeft, ShoppingBag } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
@@ -13,8 +13,10 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "../../components/ui/native-select";
-import { clearCart } from "../../features/cart/cartSlice";
+import { clearCart, removeFromCart } from "../../features/cart/cartSlice";
+import { getProductsByIds } from "../../services/productsApi";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
+import type { Product } from "../../types/product";
 
 const checkoutSchema = z.object({
   email: z
@@ -56,14 +58,100 @@ function Checkout() {
 
   const cartItems = useAppSelector((state) => state.cart.items);
 
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [loadedProductIdsKey, setLoadedProductIdsKey] = useState("");
+
   const [isOrderPlaced, setIsOrderPlaced] = useState(false);
 
-  const subtotal = cartItems.reduce(
+  const productIdsKey = JSON.stringify(cartItems.map((item) => item.productId));
+
+  useEffect(() => {
+    const productIds: string[] = JSON.parse(productIdsKey);
+
+    if (productIds.length === 0) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadCartProducts() {
+      try {
+        setIsLoading(true);
+        setError("");
+
+        const loadedProducts = await getProductsByIds(
+          productIds,
+          controller.signal,
+        );
+
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        setProducts(loadedProducts);
+        setLoadedProductIdsKey(productIdsKey);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+
+        setError("Unable to load your cart products.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadCartProducts();
+
+    return () => {
+      controller.abort();
+    };
+  }, [productIdsKey]);
+
+  const cartProducts = cartItems
+    .map((item) => {
+      const product = products.find((product) => product.id === item.productId);
+
+      if (!product) {
+        return null;
+      }
+
+      return {
+        product,
+        quantity: item.quantity,
+      };
+    })
+    .filter(
+      (
+        item,
+      ): item is {
+        product: Product;
+        quantity: number;
+      } => item !== null,
+    );
+
+  const unavailableIds = cartItems
+    .filter(
+      (item) => !products.some((product) => product.id === item.productId),
+    )
+    .map((item) => item.productId);
+
+  const isProductsReady =
+    !isLoading && !error && loadedProductIdsKey === productIdsKey;
+
+  const canPlaceOrder =
+    isProductsReady && cartProducts.length === cartItems.length;
+
+  const subtotal = cartProducts.reduce(
     (total, item) => total + item.product.price * item.quantity,
     0,
   );
 
-  const currency = cartItems[0]?.product.currency || "USD";
+  const currency = cartProducts[0]?.product.currency || "USD";
 
   const {
     register,
@@ -99,6 +187,10 @@ function Checkout() {
   const total = subtotal + shippingPrice;
 
   function onSubmit() {
+    if (!canPlaceOrder) {
+      return;
+    }
+
     dispatch(clearCart());
 
     setIsOrderPlaced(true);
@@ -534,78 +626,132 @@ function Checkout() {
                 Order summary
               </h2>
 
-              <div className="max-h-[280px] space-y-4 overflow-y-auto pr-1 sm:space-y-5">
-                {cartItems.map(({ product, quantity }) => (
-                  <div
-                    className="grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[64px_minmax(0,1fr)_auto] sm:gap-4"
-                    key={product.id}
-                  >
-                    <div className="relative aspect-square bg-background">
-                      <img
-                        className="h-full w-full object-contain p-2"
-                        src={product.image}
-                        alt={product.title}
-                      />
+              {isLoading && (
+                <p
+                  className="py-6 text-center text-[12px] text-text-secondary"
+                  role="status"
+                >
+                  Loading your order...
+                </p>
+              )}
 
-                      <span className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-text-primary text-[9px] font-medium text-white">
-                        {quantity}
+              {!isLoading && error && (
+                <p
+                  className="py-6 text-center text-[12px] text-text-secondary"
+                  role="alert"
+                >
+                  {error}
+                </p>
+              )}
+
+              {isProductsReady && (
+                <>
+                  <div className="max-h-[280px] space-y-4 overflow-y-auto pr-1 sm:space-y-5">
+                    {cartProducts.map(({ product, quantity }) => (
+                      <div
+                        className="grid grid-cols-[52px_minmax(0,1fr)_auto] items-center gap-3 sm:grid-cols-[64px_minmax(0,1fr)_auto] sm:gap-4"
+                        key={product.id}
+                      >
+                        <div className="relative aspect-square bg-background">
+                          <img
+                            className="h-full w-full object-contain p-2"
+                            src={product.image}
+                            alt={product.title}
+                          />
+
+                          <span className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-text-primary text-[9px] font-medium text-white">
+                            {quantity}
+                          </span>
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="mb-1 text-[9px] font-medium uppercase tracking-[0.12em] text-text-secondary">
+                            {product.brand}
+                          </p>
+
+                          <p className="line-clamp-2 text-[11px] leading-4 sm:text-[12px] sm:leading-5">
+                            {product.title}
+                          </p>
+                        </div>
+
+                        <span className="text-[11px] font-medium sm:text-[12px]">
+                          {formatPrice(
+                            product.price * quantity,
+                            product.currency,
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {unavailableIds.length > 0 && (
+                    <div className="mt-5 border-t border-border pt-4">
+                      <p className="mb-3 text-[10px] font-medium uppercase tracking-[0.12em] text-text-secondary">
+                        Unavailable products
+                      </p>
+
+                      <ul className="space-y-3">
+                        {unavailableIds.map((id) => (
+                          <li
+                            className="flex items-center justify-between gap-3 text-[11px]"
+                            key={id}
+                          >
+                            <span className="text-text-secondary">
+                              This product is currently unavailable.
+                            </span>
+
+                            <button
+                              className="shrink-0 cursor-pointer underline underline-offset-4 hover:opacity-60"
+                              type="button"
+                              onClick={() => dispatch(removeFromCart(id))}
+                            >
+                              Remove
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="my-5 border-t border-border sm:my-6" />
+
+                  <div className="space-y-4 text-[12px]">
+                    <div className="flex items-center justify-between gap-5">
+                      <span className="text-text-secondary">Subtotal</span>
+
+                      <span>{formatPrice(subtotal, currency)}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-5">
+                      <span className="text-text-secondary">Shipping</span>
+
+                      <span>
+                        {shippingPrice === 0
+                          ? "Free"
+                          : formatPrice(shippingPrice, currency)}
                       </span>
                     </div>
+                  </div>
 
-                    <div className="min-w-0">
-                      <p className="mb-1 text-[9px] font-medium uppercase tracking-[0.12em] text-text-secondary">
-                        {product.brand}
-                      </p>
+                  <div className="my-5 border-t border-border sm:my-6" />
 
-                      <p className="line-clamp-2 text-[11px] leading-4 sm:text-[12px] sm:leading-5">
-                        {product.title}
-                      </p>
-                    </div>
+                  <div className="flex items-center justify-between gap-5">
+                    <span className="font-display text-[21px] sm:text-[23px]">
+                      Total
+                    </span>
 
-                    <span className="text-[11px] font-medium sm:text-[12px]">
-                      {formatPrice(product.price * quantity, product.currency)}
+                    <span className="text-[15px] font-medium sm:text-[16px]">
+                      {formatPrice(total, currency)}
                     </span>
                   </div>
-                ))}
-              </div>
-
-              <div className="my-5 border-t border-border sm:my-6" />
-
-              <div className="space-y-4 text-[12px]">
-                <div className="flex items-center justify-between gap-5">
-                  <span className="text-text-secondary">Subtotal</span>
-
-                  <span>{formatPrice(subtotal, currency)}</span>
-                </div>
-
-                <div className="flex items-center justify-between gap-5">
-                  <span className="text-text-secondary">Shipping</span>
-
-                  <span>
-                    {shippingPrice === 0
-                      ? "Free"
-                      : formatPrice(shippingPrice, currency)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="my-5 border-t border-border sm:my-6" />
-
-              <div className="flex items-center justify-between gap-5">
-                <span className="font-display text-[21px] sm:text-[23px]">
-                  Total
-                </span>
-
-                <span className="text-[15px] font-medium sm:text-[16px]">
-                  {formatPrice(total, currency)}
-                </span>
-              </div>
+                </>
+              )}
 
               <Button
                 className="mx-auto mt-6 w-full min-[480px]:max-w-[360px] sm:mt-7 sm:min-h-12 sm:px-6 sm:text-[11px] min-[1100px]:max-w-none"
                 size="default"
                 type="submit"
-                disabled={isSubmitting}
+                disabled={!canPlaceOrder || isSubmitting}
               >
                 {isSubmitting ? "Processing..." : "Place order"}
               </Button>
